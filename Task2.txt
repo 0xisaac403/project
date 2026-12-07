@@ -1,0 +1,110 @@
+package eo;
+
+import java.io.IOException;
+
+import org.apache.hadoop.conf.Configuration;
+import org.apache.hadoop.fs.Path;
+import org.apache.hadoop.io.IntWritable;
+import org.apache.hadoop.io.LongWritable;
+import org.apache.hadoop.io.Text;
+import org.apache.hadoop.mapreduce.Job;
+import org.apache.hadoop.mapreduce.Mapper;
+import org.apache.hadoop.mapreduce.Reducer;
+import org.apache.hadoop.mapreduce.lib.input.FileInputFormat;
+import org.apache.hadoop.mapreduce.lib.output.FileOutputFormat;
+
+public class EvenOddCount {
+
+    // 1. MAPPER: Classifies numbers as ODD or EVEN
+    public static class EOMapper extends Mapper<LongWritable, Text, Text, IntWritable> {
+        
+        private Text category = new Text();
+        private IntWritable numberWritable = new IntWritable();
+
+        @Override
+        public void map(LongWritable key, Text value, Context context) 
+                throws IOException, InterruptedException {
+            
+            String[] data = value.toString().trim().split("\\s+");
+            
+            for (String num : data) {
+                try {
+                    int number = Integer.parseInt(num.trim());
+                    numberWritable.set(number);
+
+                    if (number % 2 != 0) {
+                        category.set("ODD");
+                        context.write(category, numberWritable);
+                    } else {
+                        category.set("EVEN");
+                        context.write(category, numberWritable);
+                    }
+
+                } catch (NumberFormatException e) {
+                    // Skip non-numeric tokens (e.g. empty strings, headers)
+                    System.err.println("Skipping non-numeric value: " + num);
+                }
+            }
+        }
+    }
+
+    // 2. REDUCER: Calculates Sum and Count
+    public static class EOReducer extends Reducer<Text, IntWritable, Text, IntWritable> {
+        
+        private IntWritable result = new IntWritable();
+
+        @Override
+        public void reduce(Text key, Iterable<IntWritable> values, Context context) 
+                throws IOException, InterruptedException {
+            
+            int sum = 0;
+            int count = 0;
+
+            // Same logic: loop through all values for the given key
+            for (IntWritable val : values) {
+                sum += val.get();
+                count++;
+            }
+
+            // Output the Sum first, then the Count
+            result.set(sum);
+            context.write(key, result);
+
+            result.set(count);
+            context.write(key, result);
+        }
+    }
+
+    // 3. DRIVER: Configure and launch the job
+    public static void main(String[] args) throws Exception {
+        if (args.length < 2) {
+            System.err.println("Usage: EvenOddCount <input path> <output path>");
+            System.exit(-1);
+        }
+
+        Configuration conf = new Configuration();
+        Job job = Job.getInstance(conf, "Even Odd Sum and Count");
+        job.setJarByClass(EvenOddCount.class);
+
+        // Set Mapper and Reducer classes
+        job.setMapperClass(EOMapper.class);
+        job.setReducerClass(EOReducer.class);
+        
+        // The HashPartitioner is used by default, but you can explicitly set it if you want
+        // job.setPartitionerClass(HashPartitioner.class); 
+
+        // Set Output Key and Value classes for Mapper and Reducer
+        job.setMapOutputKeyClass(Text.class);
+        job.setMapOutputValueClass(IntWritable.class);
+        
+        job.setOutputKeyClass(Text.class);
+        job.setOutputValueClass(IntWritable.class);
+
+        // Set Input and Output paths
+        FileInputFormat.addInputPath(job, new Path(args[0]));
+        FileOutputFormat.setOutputPath(job, new Path(args[1]));
+
+        // Submit job and wait for completion
+        System.exit(job.waitForCompletion(true) ? 0 : 1);
+    }
+}
